@@ -4,3 +4,7 @@ plotly>=5.20
 python-dotenv>=1.0
 groq>=0.9
 requests>=2.31
+yfinance>=0.2.40
+folium>=0.17
+streamlit-folium>=0.22
+geopy>=2.4
