@@ -293,9 +293,20 @@ def fetch_feed(query: str, max_items: int = 10) -> list:
         pt = entry.get("published_parsed")
         if pt:
             published = datetime.fromtimestamp(time.mktime(pt))
-        summary = re.sub("<[^<]+?>", "", entry.get("summary", "")).strip()
-        if len(summary) > 500:
-            summary = summary[:500].rsplit(" ", 1)[0] + "…"
+        summary_raw = re.sub("<[^<]+?>", "", entry.get("summary", "")).strip()
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', summary_raw) if len(s.strip()) > 10]
+        if sentences:
+            full_sentences = []
+            curr_len = 0
+            for s in sentences:
+                if curr_len + len(s) <= 350 or not full_sentences:
+                    full_sentences.append(s if s.endswith(('.', '!', '?')) else s + '.')
+                    curr_len += len(s) + 1
+                else:
+                    break
+            summary = " ".join(full_sentences)
+        else:
+            summary = summary_raw
         source = ""
         if entry.get("source"):
             source = (
@@ -392,10 +403,33 @@ def render_news_items(items: list, empty_msg: str = "No recent articles found.",
             st.markdown(f"**[{title_str}]({link_str})**")
             meta = f"🗓️ {date_str}"
             if source_str:
-                meta += f"  ·  📰 {source_str}"
+                meta += f" · 📰 {source_str}"
             st.caption(meta)
+
             if genuine_summary:
-                st.markdown(f"💡 {genuine_summary}")
+                clean_summary = genuine_summary.replace("…", "").replace("...", "").strip()
+                clean_summary = re.sub(r'^[•\-\*\s]+', '', clean_summary, flags=re.MULTILINE)
+                sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', clean_summary) if len(s.strip()) > 10]
+                if sentences:
+                    full_s = []
+                    c_len = 0
+                    for s in sentences:
+                        s_clean = s if s.endswith(('.', '!', '?')) else s + '.'
+                        if c_len + len(s_clean) <= 300 or not full_s:
+                            full_s.append(s_clean)
+                            c_len += len(s_clean) + 1
+                        else:
+                            break
+                    plain_summary = " ".join(full_s)
+                else:
+                    plain_summary = clean_summary
+
+                if link_str and link_str != "#":
+                    st.markdown(f"💡 {plain_summary} &nbsp;[Read more ↗]({link_str})")
+                else:
+                    st.markdown(f"💡 {plain_summary}")
+            elif link_str and link_str != "#":
+                st.markdown(f"[Read more ↗]({link_str})")
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -483,7 +517,78 @@ def haversine(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     lat1, lng1, lat2, lng2 = map(math.radians, [lat1, lng1, lat2, lng2])
     dlat, dlng = lat2 - lat1, lng2 - lng1
     a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlng / 2) ** 2
-    return R * 2 * math.asin(math.sqrt(min(1.0, a)))
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return R * c
+_EXCLUDED_COMPETITOR_BRANDS = {
+    "unnamed", "shell", "refuel", "7-eleven", "7 eleven", "circle k", "exxon",
+    "mobil", "chevron", "texaco", "valero", "marathon", "speedway", "bp", "conoco",
+    "phillips 66", "sunoco", "casey's", "caseys", "wawa", "sheetz", "buc-ee's",
+    "bucees", "raceway", "racetrac", "murphy usa", "murphy express", "h-e-b fuel",
+    "heb fuel", "kroger fuel", "walmart gas", "costco gas",
+}
+
+_EXCLUDED_NON_CARWASH_KEYWORDS = [
+    # Car Dealerships & Auto Sales
+    "infiniti", "land rover", "acura", "dealership", "motors", "motorcars", "auto sales",
+    "honda", "toyota", "ford", "chevrolet", "chevy", "mercedes", "bmw", "audi", "lexus",
+    "nissan", "hyundai", "kia", "porsche", "cadillac", "lincoln", "buick", "gmc", "subaru",
+    "mazda", "volvo", "jaguar", "jeep", "dodge", "ram", "chrysler", "collision", "body shop",
+    "tire center", "muffler", "oil change",
+    # Restaurants & Entertainment
+    "restaurant", "cabaret", "grill", "cafe", "diner", "lounge", "bistro", "nightclub",
+    "pub", "tavern", "bakery", "hotel", "resort",
+    # Fuel & Convenience
+    "fuel", "gas station", "gasoline", "convenience store",
+]
+
+
+def is_valid_competitor_name(name: str, primary_type: str = "") -> bool:
+    """
+    Filter out non-car-wash businesses such as auto dealerships, standalone fuel centers,
+    restaurants, cabaret/bars, and generic placeholders.
+    """
+    if not name or not name.strip():
+        return False
+
+    n_clean = name.strip().lower()
+
+    # 1. Reject generic / unnamed placeholders
+    if "unnamed" in n_clean:
+        return False
+
+    # 2. Reject non-car-wash primary types from Google Places API
+    if primary_type:
+        pt = primary_type.lower()
+        if pt in ["car_dealer", "gas_station", "restaurant", "night_club", "bar", "convenience_store", "auto_repair"]:
+            if "wash" not in n_clean and "detail" not in n_clean and "auto spa" not in n_clean:
+                return False
+
+    # 3. Reject non-car-wash keywords if 'wash', 'detail', or 'auto spa' is NOT in the name
+    if "wash" not in n_clean and "detail" not in n_clean and "auto spa" not in n_clean:
+        for kw in _EXCLUDED_NON_CARWASH_KEYWORDS:
+            if kw in n_clean:
+                return False
+
+    # 4. Normalize string (remove punctuation)
+    norm = re.sub(r"[^\w\s]", "", n_clean).strip()
+    norm_words = norm.split()
+
+    if not norm_words:
+        return False
+
+    for brand in _EXCLUDED_COMPETITOR_BRANDS:
+        brand_norm = re.sub(r"[^\w\s]", "", brand).strip()
+        if norm == brand_norm or norm.startswith(f"{brand_norm} car"):
+            return False
+        if (
+            norm_words
+            and norm_words[0] == brand_norm
+            and len(norm_words) <= 3
+            and ("wash" in norm or len(norm_words) == 1)
+        ):
+            return False
+
+    return True
 
 
 PORTFOLIO_FALLBACK_DATA = {
@@ -544,16 +649,106 @@ _OVERPASS_ENDPOINTS = [
 ]
 
 
-@st.cache_data(ttl=3600, show_spinner=False)    # 1h — OSM data changes slowly
+PRICE_LEVEL_MAP = {
+    "PRICE_LEVEL_FREE": "Free",
+    "PRICE_LEVEL_INEXPENSIVE": "$ (Budget)",
+    "PRICE_LEVEL_MODERATE": "$$ (Mid-range)",
+    "PRICE_LEVEL_EXPENSIVE": "$$$ (Premium)",
+    "PRICE_LEVEL_VERY_EXPENSIVE": "$$$$ (Luxury)",
+}
+
+
+def fetch_nearby_carwashes_places(lat: float, lng: float, radius_miles: float, api_key: str) -> list:
+    """Fetch car wash competitors using Google Places API (New)."""
+    radius_meters = min(int(radius_miles * 1609.34), 50000)
+    url = "https://places.googleapis.com/v1/places:searchNearby"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": (
+            "places.id,places.displayName,places.formattedAddress,places.location,"
+            "places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,"
+            "places.priceLevel,places.businessStatus,places.primaryType"
+        ),
+    }
+    body = {
+        "includedTypes": ["car_wash"],
+        "locationRestriction": {
+            "circle": {
+                "center": {"latitude": lat, "longitude": lng},
+                "radius": float(radius_meters),
+            }
+        },
+        "maxResultCount": 20,
+        "languageCode": "en",
+    }
+    try:
+        resp = requests.post(url, headers=headers, json=body, timeout=10)
+        if resp.status_code == 200:
+            st.session_state["places_api_error"] = None
+            places = resp.json().get("places", [])
+            results = []
+            for p in places:
+                loc = p.get("location", {})
+                p_lat = loc.get("latitude")
+                p_lng = loc.get("longitude")
+                if p_lat is None or p_lng is None:
+                    continue
+                name = p.get("displayName", {}).get("text", "Car Wash")
+                dist = haversine(lat, lng, p_lat, p_lng)
+                dist_miles = round(dist, 2) if dist is not None else 0.0
+                price_raw = p.get("priceLevel")
+                price_disp = PRICE_LEVEL_MAP.get(price_raw, "") if price_raw else ""
+                results.append({
+                    "name": name,
+                    "lat": p_lat,
+                    "lng": p_lng,
+                    "distance_miles": dist_miles,
+                    "address": p.get("formattedAddress", ""),
+                    "website": p.get("websiteUri", ""),
+                    "phone": p.get("nationalPhoneNumber", ""),
+                    "rating": p.get("rating"),
+                    "userRatingCount": p.get("userRatingCount", 0),
+                    "price_level": price_disp,
+                    "business_status": p.get("businessStatus", "OPERATIONAL"),
+                    "primary_type": p.get("primaryType", ""),
+                    "osm_id": p.get("id"),
+                    "source_api": "Google Places API (New) ✅",
+                })
+            results = [item for item in results if is_valid_competitor_name(item["name"], item.get("primary_type", ""))]
+            results.sort(key=lambda x: x["distance_miles"])
+            return results
+        else:
+            try:
+                err_msg = resp.json().get("error", {}).get("message", resp.text)
+            except Exception:
+                err_msg = resp.text
+            st.session_state["places_api_error"] = f"HTTP {resp.status_code}: {err_msg}"
+    except Exception as exc:
+        st.session_state["places_api_error"] = f"Request Exception: {exc}"
+
+    return []
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def fetch_nearby_carwashes(lat: float, lng: float, radius_miles: float = 10.0, site_name: str = "") -> list:
     """
-    Query Overpass API (OpenStreetMap community) for car wash POIs
-    within radius_miles of (lat, lng). Returns list sorted by distance.
-    Uses 4-second fast timeout per server and falls back to pre-indexed portfolio site data on network timeout.
+    Fetch nearby car wash competitors.
+    First tries Google Places API (New) if GOOGLE_MAPS_API_KEY / GOOGLE_PLACES_API_KEY is present.
+    Falls back to Overpass API (OpenStreetMap) or preset portfolio data if unavailable.
     """
+    load_dotenv(override=True)
+    places_key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip() or os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
+    if not places_key:
+        st.session_state["places_api_error"] = "Key missing in .env (expected GOOGLE_MAPS_API_KEY)"
+    else:
+        places_results = fetch_nearby_carwashes_places(lat, lng, radius_miles, places_key)
+        if places_results:
+            return places_results
+
     lat_round = round(lat, 4)
     lng_round = round(lng, 4)
-    delta = radius_miles / 69.0          # ~69 miles per degree latitude
+    delta = radius_miles / 69.0
     bbox  = f"{lat_round - delta},{lng_round - delta},{lat_round + delta},{lng_round + delta}"
     query = f"""
 [out:json][timeout:8];
@@ -573,14 +768,12 @@ out center tags;
                 timeout=4,
             )
             if resp.status_code == 200:
-                data = resp.json()
-                raw_elements = data.get("elements", [])
+                raw_elements = resp.json().get("elements", [])
                 if raw_elements:
                     results = []
                     for el in raw_elements:
                         el_lat = el.get("lat") or el.get("center", {}).get("lat")
                         el_lng = el.get("lon") or el.get("center", {}).get("lon")
-
                         if el_lat is None or el_lng is None:
                             continue
 
@@ -607,72 +800,32 @@ out center tags;
                             "tags":           tags,
                             "address":        address_str,
                             "osm_id":         el.get("id"),
+                            "source_api":     "OpenStreetMap 🌐",
                         })
+                    results = [item for item in results if is_valid_competitor_name(item["name"])]
                     results.sort(key=lambda x: x["distance_miles"])
                     return results
         except Exception:
             continue
 
-    # Fallback to portfolio site data if live Overpass servers are timing out/busy
+    # Fallback to portfolio site data
     if site_name in PORTFOLIO_FALLBACK_DATA:
-        return PORTFOLIO_FALLBACK_DATA[site_name]
+        return [c for c in PORTFOLIO_FALLBACK_DATA[site_name] if is_valid_competitor_name(c["name"])]
 
-    # Check if lat/lng is close to any portfolio site
     for p_name, p_items in PORTFOLIO_FALLBACK_DATA.items():
         if p_items:
             base_lat, base_lng = p_items[0]["lat"], p_items[0]["lng"]
             if haversine(lat_round, lng_round, base_lat, base_lng) < 15.0:
-                return p_items
+                return [c for c in p_items if is_valid_competitor_name(c["name"])]
 
-    # Generic fallback centered around target lat/lng if no preset matches
-    return [
-        {"name": "Mister Car Wash", "lat": round(lat_round + 0.005, 4), "lng": round(lng_round + 0.003, 4), "distance_miles": 0.45, "tags": {"amenity": "car_wash"}, "address": "Main St", "osm_id": 9991},
-        {"name": "Express Car Wash", "lat": round(lat_round - 0.010, 4), "lng": round(lng_round - 0.008, 4), "distance_miles": 1.10, "tags": {"amenity": "car_wash"}, "address": "Commercial Pkwy", "osm_id": 9992},
-        {"name": "Palms Auto Spa", "lat": round(lat_round + 0.018, 4), "lng": round(lng_round - 0.015, 4), "distance_miles": 1.85, "tags": {"amenity": "car_wash"}, "address": "Highway Blvd", "osm_id": 9993},
-        {"name": "ZIPS Car Wash", "lat": round(lat_round - 0.025, 4), "lng": round(lng_round + 0.020, 4), "distance_miles": 2.90, "tags": {"amenity": "car_wash"}, "address": "Retail Center Dr", "osm_id": 9994},
-        {"name": "Quick Quack Car Wash", "lat": round(lat_round + 0.040, 4), "lng": round(lng_round + 0.035, 4), "distance_miles": 4.50, "tags": {"amenity": "car_wash"}, "address": "County Rd", "osm_id": 9995},
+    fallback_raw = [
+        {"name": "Mister Car Wash", "lat": round(lat_round + 0.005, 4), "lng": round(lng_round + 0.003, 4), "distance_miles": 0.45, "address": "Main St", "osm_id": 9991},
+        {"name": "Express Car Wash", "lat": round(lat_round - 0.010, 4), "lng": round(lng_round - 0.008, 4), "distance_miles": 1.10, "address": "Commercial Pkwy", "osm_id": 9992},
+        {"name": "Palms Auto Spa", "lat": round(lat_round + 0.018, 4), "lng": round(lng_round - 0.015, 4), "distance_miles": 1.85, "address": "Highway Blvd", "osm_id": 9993},
+        {"name": "ZIPS Car Wash", "lat": round(lat_round - 0.025, 4), "lng": round(lng_round + 0.020, 4), "distance_miles": 2.90, "address": "Retail Center Dr", "osm_id": 9994},
+        {"name": "Quick Quack Car Wash", "lat": round(lat_round + 0.040, 4), "lng": round(lng_round + 0.035, 4), "distance_miles": 4.50, "address": "County Rd", "osm_id": 9995},
     ]
-
-    results = []
-    for el in data.get("elements", []):
-        if el["type"] == "node":
-            el_lat, el_lng = el.get("lat"), el.get("lon")
-        else:
-            center = el.get("center", {})
-            el_lat, el_lng = center.get("lat"), center.get("lon")
-
-        if el_lat is None or el_lng is None:
-            continue
-
-        tags = el.get("tags", {})
-        name = tags.get("name") or tags.get("operator") or "Unnamed Car Wash"
-
-        addr_parts = []
-        hn = tags.get("addr:housenumber", "")
-        st_name = tags.get("addr:street", "")
-        if hn and st_name:
-            addr_parts.append(f"{hn} {st_name}")
-        if tags.get("addr:city"):
-            addr_parts.append(tags["addr:city"])
-        if tags.get("addr:state"):
-            addr_parts.append(tags["addr:state"])
-        address_str = ", ".join(addr_parts)
-
-        dist = haversine(lat, lng, el_lat, el_lng)
-        results.append({
-            "name":           name,
-            "lat":            el_lat,
-            "lng":            el_lng,
-            "distance_miles": round(dist, 2),
-            "tags":           tags,
-            "address":        address_str,
-            "osm_id":         el.get("id"),
-        })
-
-    # Exclude the site itself (< 0.05 mi), sort by distance
-    results = [r for r in results if r["distance_miles"] > 0.05]
-    results.sort(key=lambda x: x["distance_miles"])
-    return results
+    return [c for c in fallback_raw if is_valid_competitor_name(c["name"])]
 
 
 def identify_chain(name: str) -> str | None:
@@ -724,7 +877,7 @@ def build_site_map(
         color, label = ring_styles.get(r, ("#6b7280", f"{r}-mile ring"))
         folium.Circle(
             location=[site_lat, site_lng],
-            radius=r * 1609.34,          # miles → meters
+            radius=r * 1609.34,
             color=color, fill=True, fill_opacity=0.04,
             weight=2.5, dash_array="7 5",
             tooltip=label,
@@ -734,8 +887,7 @@ def build_site_map(
     folium.Marker(
         location=[site_lat, site_lng],
         popup=folium.Popup(
-            f"<b style='color:#1d4ed8'>⭐ YOUR SITE</b><br>"
-            f"<small>{site_name}</small>",
+            f"<b style='color:#1d4ed8'>⭐ YOUR SITE</b><br><small>{site_name}</small>",
             max_width=280,
         ),
         tooltip=f"⭐ Your Site: {site_name}",
@@ -748,19 +900,28 @@ def build_site_map(
         color = "purple" if chain else "red"
         icon_name = "building" if chain else "tint"
         affil_line = f"🏢 <b>{chain}</b>" if chain else "🔧 Independent"
-        addr_line  = f"<br>📍 <small>{comp['address']}</small>" if comp["address"] else ""
+        addr_line  = f"<br>📍 <small>{comp['address']}</small>" if comp.get("address") else ""
+        rating_line = f"<br>⭐ <b>{comp['rating']}</b> ({comp.get('userRatingCount', 0):,} reviews)" if comp.get("rating") else ""
+        price_line = f"<br>💲 {comp['price_level']}" if comp.get("price_level") else ""
+        web_line = f"<br>🌐 <a href='{comp['website']}' target='_blank'>Website</a>" if comp.get("website") else ""
+        phone_line = f"<br>📞 {comp['phone']}" if comp.get("phone") else ""
+
         popup_html = (
             f"<b>{comp['name']}</b><br>"
             f"{affil_line}<br>"
             f"📏 {comp['distance_miles']:.2f} miles"
+            + rating_line
+            + price_line
             + addr_line
+            + phone_line
+            + web_line
         )
         folium.Marker(
             location=[comp["lat"], comp["lng"]],
             popup=folium.Popup(popup_html, max_width=300),
             tooltip=(
-                f"{'🟣' if chain else '🔴'} {comp['name']} "
-                f"· {comp['distance_miles']:.1f} mi"
+                f"{'🟣' if chain else '🔴'} {comp['name']} · {comp['distance_miles']:.1f} mi"
+                + (f" · ⭐ {comp['rating']}" if comp.get("rating") else "")
             ),
             icon=folium.Icon(color=color, icon=icon_name, prefix="fa"),
         ).add_to(m)
@@ -1096,9 +1257,21 @@ def get_genuine_article_summary(title: str, source: str, link: str, api_key: str
                 re.search(r'<meta\s+content=["\']([^"\']+)["\']\s+name=["\']description["\']', html, re.IGNORECASE)
             )
             if desc_match:
-                desc = desc_match.group(1).strip()
+                desc = desc_match.group(1).strip().rstrip("….")
                 if len(desc) > 35 and not is_summary_duplicate(title_clean, desc) and "google news" not in desc.lower():
-                    return desc
+                    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', desc) if len(s.strip()) > 10]
+                    if sentences:
+                        full_s = []
+                        c_len = 0
+                        for s in sentences:
+                            s_clean = s if s.endswith(('.', '!', '?')) else s + '.'
+                            if c_len + len(s_clean) <= 300 or not full_s:
+                                full_s.append(s_clean)
+                                c_len += len(s_clean) + 1
+                            else:
+                                break
+                        return " ".join(full_s)
+                    return desc + "."
     except Exception:
         pass
 
@@ -1106,15 +1279,16 @@ def get_genuine_article_summary(title: str, source: str, link: str, api_key: str
     if api_key:
         prompt = (
             f"You are a commercial car wash industry analyst.\n"
-            f"Write a concise, 1-2 sentence executive summary explaining what this news event means for car wash operators and investors.\n"
-            f"Do NOT repeat the headline. Provide professional industry context.\n\n"
+            f"Write 1-2 complete, concise executive sentences (strictly under 35 words total) explaining what this news event means for car wash operators.\n"
+            f"CRITICAL: Write ONLY full, complete sentences ending with a period. Do NOT use bullet points or dashes. Do NOT truncate or use ellipses (...).\n\n"
             f"ARTICLE TITLE: {title_clean}\n"
             f"SOURCE: {source}\n"
         )
         try:
             res = call_groq(prompt, api_key)
             if res and not res.startswith("QUOTA_EXHAUSTED:") and not res.startswith("ERROR:"):
-                return res.strip()
+                res = res.strip().rstrip("….") + "."
+                return res
         except Exception:
             pass
 
@@ -1170,6 +1344,14 @@ _llm_key    = _groq_key if _groq_ready else ""
 _jina_key   = os.getenv("JINA_API_KEY", "").strip()
 _jina_ready = bool(_jina_key and _jina_key != "your_jina_api_key_here")
 
+_places_key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip() or os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
+_places_ready = bool(_places_key and _places_key != "your_google_maps_api_key_here")
+
+if _places_ready:
+    st.sidebar.success("✅ Google Places API loaded — Competitor search active")
+else:
+    st.sidebar.warning("📍 Google Places API key missing — using OpenStreetMap fallback")
+
 if _groq_ready:
     st.sidebar.success("✅ Groq key loaded — AI briefs enabled")
 else:
@@ -1190,7 +1372,7 @@ else:
 st.sidebar.markdown("---")
 st.sidebar.caption(
     "**Data sources:**\n\n"
-    "📍 Competitor locations: OpenStreetMap / Overpass API\n\n"
+    "📍 Competitor locations: Google Places API (New) / OpenStreetMap\n\n"
     "🗺️ Maps: Folium / Leaflet (OSM tiles)\n\n"
     "🌐 Geocoding: Nominatim (OSM)\n\n"
     "📰 News: Google News RSS (live, cached 30 min)\n\n"
@@ -1317,7 +1499,7 @@ site_addr   = st.session_state["site_input"]
 site_name   = st.session_state["selected_site_label"]
 
 # Fetch competitor data around selected site with error catching & auto-retry UI
-with st.spinner(f"🗺️ Fetching nearby car washes for {site_name} from OpenStreetMap…"):
+with st.spinner(f"🗺️ Searching nearby car washes for {site_name}…"):
     try:
         all_competitors = fetch_nearby_carwashes(site_lat, site_lng, radius_miles=10.0, site_name=site_name)
     except Exception as fetch_err:
@@ -1326,6 +1508,8 @@ with st.spinner(f"🗺️ Fetching nearby car washes for {site_name} from OpenSt
             st.cache_data.clear()
             st.rerun()
         all_competitors = PORTFOLIO_FALLBACK_DATA.get(site_name, [])
+
+all_competitors = [c for c in all_competitors if is_valid_competitor_name(c["name"])]
 
 within_3  = [c for c in all_competitors if c["distance_miles"] <= 3.0]
 within_5  = [c for c in all_competitors if c["distance_miles"] <= 5.0]
@@ -1336,11 +1520,15 @@ n_indep   = len(all_competitors) - n_chains
 intens_label, intens_icon, intens_css = competitive_intensity(len(within_3))
 
 # Active Site Banner
+source_name = all_competitors[0].get("source_api", "OpenStreetMap 🌐") if all_competitors else "None"
 st.success(
     f"📍 Active Site: **{site_name}** ({geo['display_name']}) &nbsp; · &nbsp; "
-    f"**{len(all_competitors)}** competitors within 10 miles",
+    f"**{len(all_competitors)}** competitors via **{source_name}**",
     icon="🏢",
 )
+
+if st.session_state.get("places_api_error") and "Google Places API" not in source_name:
+    st.warning(f"⚠️ **Google Places API Notice**: {st.session_state['places_api_error']} — *Using fallback data source.*")
 
 # STREAMLINED 3-TAB LAYOUT
 tab_local, tab_news_intel, tab_context = st.tabs([
@@ -1355,39 +1543,17 @@ tab_local, tab_news_intel, tab_context = st.tabs([
 # ============================================================================
 with tab_local:
     st.subheader(f"📍 Competitive Landscape & Market Map — {site_city}, {site_abbr}")
-    st.caption(
-        "Merged Site Intelligence & Interactive Market Map · "
-        "Competitor locations from OpenStreetMap via Overpass API"
-    )
 
-    # ── KPI metrics row ──────────────────────────────────────────────────
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Within 3 mi", f"{len(within_3)} rivals")
-    k2.metric("Within 5 mi", f"{len(within_5)} rivals")
-    k3.metric("Within 10 mi", f"{len(within_10)} rivals")
-    k4.metric("Nearest Rival", f"{nearest:.1f} mi" if nearest is not None else "None")
-    with k5:
-        st.metric("Intensity", f"{intens_icon} {intens_label}")
-        if len(within_3) >= 5:
-            st.caption("🔴 Saturated (5+ rivals in 3 mi)")
-        elif len(within_3) >= 2:
-            st.caption("🟡 Moderate (2–4 rivals in 3 mi)")
-        else:
-            st.caption("🟢 Lightly contested")
-
-    # ── Chain vs Independent breakdown ─────────────────────────────────
-    bd1, bd2, bd3 = st.columns(3)
-    bd1.metric("Known Chains (10 mi)", n_chains)
-    bd2.metric("Independents (10 mi)", n_indep)
-    avg_dist = (
-        round(sum(c["distance_miles"] for c in within_10) / len(within_10), 1)
-        if within_10 else 0
-    )
-    bd3.metric("Avg Competitor Distance", f"{avg_dist} mi" if within_10 else "—")
+    # Minimal Summary Metrics Bar
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Competitors (3 mi)", f"{len(within_3)}")
+    m2.metric("Competitors (5 mi)", f"{len(within_5)}")
+    m3.metric("Total Competitors (10 mi)", f"{len(within_10)}")
+    m4.metric("Market Intensity", f"{intens_icon} {intens_label}")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # ── Map Zoom Level Control & Folium Map ──────────────────────────────
+    # Map View Scale
     zoom_choice = st.radio(
         "🗺️ Map View Scale",
         [
@@ -1429,243 +1595,279 @@ with tab_local:
             st.warning("Install `folium` and `streamlit-folium` to enable interactive maps.")
 
     with list_col:
-        st.markdown("#### Nearby Competitor Highlights")
+        st.markdown("#### Nearby Competitors")
         if not all_competitors:
-            st.info("No car wash locations found in OpenStreetMap within 10 miles.")
+            st.info("No car wash locations found within 10 miles.")
         else:
             for comp in within_10[:10]:
                 chain = identify_chain(comp["name"])
                 if comp["distance_miles"] <= 3:
-                    zone_badge = "<span class='badge-zone3'>🔵 3-mi zone</span>"
+                    zone_badge = "<span class='badge-zone3'>🔵 3-mi</span>"
                 elif comp["distance_miles"] <= 5:
-                    zone_badge = "<span class='badge-zone5'>🟡 5-mi zone</span>"
+                    zone_badge = "<span class='badge-zone5'>🟡 5-mi</span>"
                 else:
-                    zone_badge = "<span class='badge-zone10'>⚪ 10-mi zone</span>"
+                    zone_badge = "<span class='badge-zone10'>⚪ 10-mi</span>"
 
                 affil_badge = (
                     f"<span class='badge-chain'>🏢 {chain}</span>"
                     if chain else "<span class='badge-indep'>🔧 Independent</span>"
                 )
 
+                rating_str = f"⭐ {comp['rating']}" if comp.get("rating") else ""
+                price_str = f"💲 {comp['price_level']}" if comp.get("price_level") else ""
+                meta_items = [m for m in [rating_str, price_str] if m]
+                meta_badge = f" &nbsp;·&nbsp; <small>{' · '.join(meta_items)}</small>" if meta_items else ""
+
                 with st.container(border=True):
                     st.markdown(
                         f"**{comp['name']}** &nbsp; {zone_badge} &nbsp; {affil_badge}",
                         unsafe_allow_html=True,
                     )
-                    detail = f"📏 **{comp['distance_miles']:.2f} mi**"
-                    if comp["address"]:
-                        detail += f" &nbsp;·&nbsp; <small>{comp['address']}</small>"
+                    detail = f"📏 **{comp['distance_miles']:.2f} mi**{meta_badge}"
+                    if comp.get("address"):
+                        detail += f"<br>📍 <small>{comp['address']}</small>"
+                    if comp.get("website"):
+                        detail += f" &nbsp;·&nbsp; <a href='{comp['website']}' target='_blank' style='font-size:0.8rem;color:#6366f1;'>🌐 Website</a>"
                     st.markdown(detail, unsafe_allow_html=True)
 
-    # ── Complete Competitor Data Table ──────────────────────────────────
+    # ── Complete Competitor Directory ──────────────────────────────────
     if within_10:
         st.markdown("---")
         st.subheader("📋 Complete Area Competitors Directory (10-mile radius)")
-        st.caption(f"Showing all {len(within_10)} competitor locations sorted by proximity")
-        comp_data = [
-            {
-                "Competitor Name": c["name"],
-                "Distance":        f"{c['distance_miles']:.2f} mi",
-                "Type / Chain":    identify_chain(c["name"]) or "Independent",
-                "Address":         c["address"] or "—",
-            }
-            for c in within_10
-        ]
-        st.dataframe(comp_data, use_container_width=True, hide_index=True)
+        # Build HTML table — name is a hyperlink when a website is available
+        rows_html = ""
+        for c in within_10:
+            website = c.get("website") or ""
+            name_cell = (
+                f"<a href='{website}' target='_blank' style='color:#6366f1;font-weight:600;text-decoration:none;'>{c['name']}</a>"
+                if website else
+                f"<span style='font-weight:600;'>{c['name']}</span>"
+            )
+            rating = f"⭐ {c['rating']} ({c.get('userRatingCount', 0):,})" if c.get("rating") else "—"
+            price = c.get("price_level") or "—"
+            address = c.get("address") or "—"
+            dist = f"{c['distance_miles']:.2f} mi"
+            rows_html += (
+                f"<tr>"
+                f"<td style='padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);'>{name_cell}</td>"
+                f"<td style='padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);'>{dist}</td>"
+                f"<td style='padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);'>{rating}</td>"
+                f"<td style='padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);'>{price}</td>"
+                f"<td style='padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.82rem;color:#9ca3af;'>{address}</td>"
+                f"</tr>"
+            )
+        table_html = f"""
+        <div style='overflow-x:auto;'>
+        <table style='width:100%;border-collapse:collapse;font-size:0.9rem;'>
+          <thead>
+            <tr style='background:rgba(99,102,241,0.15);'>
+              <th style='padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid rgba(99,102,241,0.4);'>Competitor Name</th>
+              <th style='padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid rgba(99,102,241,0.4);'>Distance</th>
+              <th style='padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid rgba(99,102,241,0.4);'>Rating</th>
+              <th style='padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid rgba(99,102,241,0.4);'>Price Level</th>
+              <th style='padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid rgba(99,102,241,0.4);'>Address</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows_html}
+          </tbody>
+        </table>
+        </div>
+        """
+        st.markdown(table_html, unsafe_allow_html=True)
 
 
 # ============================================================================
-# TAB 2 — NEWS & COMPETITOR INTEL  (MERGED VIEW + SEQUENTIAL NEWS)
+# TAB 2 — NEWS & COMPETITOR INTEL  (SPLIT STREAM VIEW + RIGHT-HAND TOOL)
 # ============================================================================
 with tab_news_intel:
     st.subheader(f"📰 News & Competitor Intelligence — {site_city}, {site_state}")
     st.caption(
-        "AI Competitor Briefs & Combined Market News Stream · "
-        "Scrapes live pricing, generates AI briefs, and displays geographic news feeds."
+        "Market news stream with right-hand AI competitor intelligence & live pricing scraper."
     )
+
+    news_col, intel_col = st.columns([7, 5], gap="large")
 
     # ------------------------------------------------------------------------
-    # SECTION 1: AI COMPETITOR INTELLIGENCE BRIEF (TOP OF PAGE)
+    # LEFT COLUMN: SEQUENTIAL MARKET NEWS STREAM (MAIN FEATURE)
     # ------------------------------------------------------------------------
-    st.markdown("### 1️⃣ AI Competitor Intelligence Brief Generator")
-    st.caption(
-        "Select any nearby competitor or enter a custom target. "
-        "Scrapes live pricing (Jina Reader) and generates AI briefs (Groq / Llama 3.3 70B)."
-    )
+    with news_col:
+        # CITY LEVEL NEWS
+        st.markdown(f"#### 📍 Local News — {site_city}")
+        city_queries = [
+            f'"{site_city}" car wash',
+            f'"{site_city}" car wash subscription OR membership OR expansion',
+        ]
+        with st.spinner(f"Fetching news for {site_city}…"):
+            city_news = aggregate(city_queries, max_items_per_query=8)
+        city_news = filter_by_window(city_news, time_window)
+        city_news = filter_by_search(city_news, search_term)
 
-    # Pre-populate nearby competitors from Overpass data
-    nearby_names = [c["name"] for c in within_10[:12]]
-    _placeholder = "— select a nearby competitor or type below →"
-    all_preset_options = [_placeholder] + nearby_names
-
-    if st.session_state.get("intel_preset") not in all_preset_options:
-        st.session_state["intel_preset"] = _placeholder
-    if "intel_text" not in st.session_state:
-        st.session_state["intel_text"] = ""
-
-    def _on_preset():
-        if st.session_state["intel_preset"] != _placeholder:
-            st.session_state["intel_text"] = ""
-
-    def _on_text():
-        if st.session_state["intel_text"].strip():
-            st.session_state["intel_preset"] = _placeholder
-
-    col_preset, col_custom = st.columns([1, 2])
-    with col_preset:
-        st.selectbox(
-            "Nearby competitor (from OSM)",
-            all_preset_options,
-            key="intel_preset",
-            on_change=_on_preset,
-        )
-    with col_custom:
-        st.text_input(
-            "Or enter custom competitor name",
-            placeholder="e.g. Mister Car Wash, Quick Quack, or local competitor",
-            key="intel_text",
-            on_change=_on_text,
-        )
-
-    _preset = st.session_state["intel_preset"]
-    _text   = st.session_state["intel_text"].strip()
-    final_name = _text if _text else (_preset if _preset != _placeholder else "")
-
-    if not _llm_key:
-        st.warning("🔑 Groq API Key required for AI briefs. Add `GROQ_API_KEY` to `.env`.")
-
-    gen_btn = st.button(
-        f"🧠 Generate Intelligence Brief{' for: ' + final_name if final_name else ''}",
-        disabled=not final_name or not _llm_key,
-        type="primary",
-        key="intel_gen_merged",
-    )
-
-    if gen_btn and final_name and _llm_key:
-        with st.spinner(f"📡 Fetching articles for **{final_name}**…"):
-            articles = fetch_competitor_articles(final_name, max_items=5)
-        article_count = len(articles)
-
-        website_pricing_text, scraped_page_url = "", ""
-        if _jina_ready:
-            with st.spinner(f"🔍 Locating official website for **{final_name}**…"):
-                resolved_url = find_official_website_ddg(final_name, _jina_key)
-            if resolved_url:
-                st.info(f"🌐 Website found: {resolved_url}")
-                with st.spinner(f"Scraping pricing from {resolved_url}…"):
-                    website_pricing_text, scraped_page_url = scrape_pricing_jina(
-                        resolved_url, _jina_key
-                    )
-                if website_pricing_text:
-                    st.success(f"✅ Live pricing scraped from [{scraped_page_url}]({scraped_page_url})")
-                    with st.spinner("Formatting pricing structure…"):
-                        pricing_display = extract_pricing_display(
-                            website_pricing_text, final_name, _llm_key
-                        )
-                    cleaned_pricing = clean_intel_brief_markdown(pricing_display)
-                    if cleaned_pricing and "NO_PRICING_DATA" not in cleaned_pricing and len(cleaned_pricing.strip()) > 5:
-                        with st.container(border=True):
-                            st.markdown(f"### 💰 Live Pricing & Packages — {final_name}")
-                            st.caption(f"Source: {scraped_page_url} · Formatted via Llama 3.3")
-                            st.markdown(cleaned_pricing)
-
-        prompt = build_intel_prompt(final_name, articles, website_pricing=website_pricing_text)
-        with st.spinner("🤖 Compiling brief via Groq Llama 3.3…"):
-            raw_brief = call_llm(prompt, _llm_key)
-
-        st.markdown("---")
-        if raw_brief.startswith("QUOTA_EXHAUSTED:"):
-            st.warning(raw_brief[len("QUOTA_EXHAUSTED: "):])
-        elif raw_brief.startswith("ERROR:"):
-            st.error(f"LLM failure: {raw_brief}")
+        if city_news:
+            render_news_items(city_news[:6], empty_msg=f"No recent news found for {site_city}.")
         else:
-            cleaned_brief = clean_intel_brief_markdown(raw_brief)
-            if cleaned_brief:
-                st.markdown(f"## 📋 Intelligence Brief — {final_name}")
-                st.caption(f"Generated {datetime.now().strftime('%B %d, %Y at %H:%M')} · Groq / Llama 3.3 70B")
-                st.markdown(cleaned_brief)
-                st.download_button(
-                    label="⬇️ Download brief as Markdown",
-                    data=(
-                        f"# Intelligence Brief — {final_name}\n\n"
-                        f"*Generated {datetime.now().strftime('%B %d, %Y at %H:%M')} "
-                        f"· {article_count} source articles*\n\n"
-                        + cleaned_brief
-                    ),
-                    file_name=f"{final_name.replace(' ', '_').lower()}_intel_brief.md",
-                    mime="text/markdown",
-                    key="intel_download",
-                )
+            st.info(f"No recent local car wash news found specifically for **{site_city}**.")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # STATE LEVEL NEWS
+        st.markdown(f"#### 📌 State News — {site_state}")
+        state_queries = [
+            f'"{site_state}" car wash',
+            f'"{site_state}" car wash acquisition OR franchise OR expansion',
+        ]
+        with st.spinner(f"Fetching news for {site_state}…"):
+            state_news = aggregate(state_queries, max_items_per_query=8)
+        state_news = filter_by_window(state_news, time_window)
+        state_news = filter_by_search(state_news, search_term)
+
+        if state_news:
+            render_news_items(state_news[:6], empty_msg=f"No recent news found for {site_state}.")
+        else:
+            st.info(f"No recent state-wide car wash news found for **{site_state}**.")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # NATIONAL INDUSTRY NEWS
+        st.markdown(f"#### 🇺🇸 National Industry News")
+        natl_queries = [
+            "car wash industry United States 2025 OR 2026",
+            "car wash acquisition merger bankruptcy",
+        ]
+        with st.spinner("Fetching national car wash news…"):
+            natl_news = aggregate(natl_queries, max_items_per_query=8)
+        natl_news = filter_by_window(natl_news, time_window)
+        natl_news = filter_by_search(natl_news, search_term)
+
+        if natl_news:
+            render_news_items(natl_news[:6], empty_msg="No recent national news found.")
+        else:
+            st.info("No recent national car wash industry news found.")
+
+    # ------------------------------------------------------------------------
+    # RIGHT COLUMN: AI COMPETITOR BRIEF SEARCH BAR & TOOL PANEL
+    # ------------------------------------------------------------------------
+    with intel_col:
+        with st.container(border=True):
+            st.markdown("### 🧠 AI Competitor Brief")
+            st.caption(
+                "Search or select any competitor to generate AI briefs & scrape live pricing."
+            )
+
+            # Pre-populate nearby competitors from Overpass data
+            nearby_names = [c["name"] for c in within_10[:12]]
+            _placeholder = "— select a nearby competitor or type below →"
+            all_preset_options = [_placeholder] + nearby_names
+
+            if st.session_state.get("intel_preset") not in all_preset_options:
+                st.session_state["intel_preset"] = _placeholder
+            if "intel_text" not in st.session_state:
+                st.session_state["intel_text"] = ""
+
+            def _on_preset():
+                if st.session_state["intel_preset"] != _placeholder:
+                    st.session_state["intel_text"] = ""
+
+            def _on_text():
+                if st.session_state["intel_text"].strip():
+                    st.session_state["intel_preset"] = _placeholder
+
+            st.selectbox(
+                "Nearby competitor",
+                all_preset_options,
+                key="intel_preset",
+                on_change=_on_preset,
+            )
+            st.text_input(
+                "Or search custom competitor name",
+                placeholder="e.g. Mister Car Wash, Quick Quack...",
+                key="intel_text",
+                on_change=_on_text,
+            )
+
+            _preset = st.session_state["intel_preset"]
+            _text   = st.session_state["intel_text"].strip()
+            final_name = _text if _text else (_preset if _preset != _placeholder else "")
+
+            if not _llm_key:
+                st.caption("🔑 Groq API Key required for AI briefs. Add `GROQ_API_KEY` to `.env`.")
+
+            gen_btn = st.button(
+                f"🧠 Generate Brief{' for: ' + final_name if final_name else ''}",
+                disabled=not final_name or not _llm_key,
+                type="primary",
+                use_container_width=True,
+                key="intel_gen_merged",
+            )
+
+        if gen_btn and final_name and _llm_key:
+            with st.spinner(f"📡 Fetching articles for **{final_name}**…"):
+                articles = fetch_competitor_articles(final_name, max_items=5)
+            article_count = len(articles)
+
+            website_pricing_text, scraped_page_url = "", ""
+            if _jina_ready:
+                comp_match = next((c for c in within_10 if c["name"].lower() == final_name.lower()), None)
+                resolved_url = comp_match.get("website") if comp_match and comp_match.get("website") else ""
+                if not resolved_url:
+                    with st.spinner(f"🔍 Locating official website for **{final_name}**…"):
+                        resolved_url = find_official_website_ddg(final_name, _jina_key)
+                if resolved_url:
+                    st.info(f"🌐 Website found: {resolved_url}")
+                    with st.spinner(f"Scraping pricing from {resolved_url}…"):
+                        website_pricing_text, scraped_page_url = scrape_pricing_jina(
+                            resolved_url, _jina_key
+                        )
+                    if website_pricing_text:
+                        st.success(f"✅ Live pricing scraped from [{scraped_page_url}]({scraped_page_url})")
+                        with st.spinner("Formatting pricing structure…"):
+                            pricing_display = extract_pricing_display(
+                                website_pricing_text, final_name, _llm_key
+                            )
+                        cleaned_pricing = clean_intel_brief_markdown(pricing_display)
+                        if cleaned_pricing and "NO_PRICING_DATA" not in cleaned_pricing and len(cleaned_pricing.strip()) > 5:
+                            with st.container(border=True):
+                                st.markdown(f"### 💰 Live Pricing & Packages — {final_name}")
+                                st.caption(f"Source: {scraped_page_url} · Formatted via Llama 3.3")
+                                st.markdown(cleaned_pricing)
+
+            prompt = build_intel_prompt(final_name, articles, website_pricing=website_pricing_text)
+            with st.spinner("🤖 Compiling brief via Groq Llama 3.3…"):
+                raw_brief = call_llm(prompt, _llm_key)
+
+            st.markdown("---")
+            if raw_brief.startswith("QUOTA_EXHAUSTED:"):
+                st.warning(raw_brief[len("QUOTA_EXHAUSTED: "):])
+            elif raw_brief.startswith("ERROR:"):
+                st.error(f"LLM failure: {raw_brief}")
             else:
-                st.info(f"No specific details or pricing data found for **{final_name}**.")
+                cleaned_brief = clean_intel_brief_markdown(raw_brief)
+                if cleaned_brief:
+                    st.markdown(f"## 📋 Intelligence Brief — {final_name}")
+                    st.caption(f"Generated {datetime.now().strftime('%B %d, %Y at %H:%M')} · Groq / Llama 3.3 70B")
+                    st.markdown(cleaned_brief)
+                    st.download_button(
+                        label="⬇️ Download brief as Markdown",
+                        data=(
+                            f"# Intelligence Brief — {final_name}\n\n"
+                            f"*Generated {datetime.now().strftime('%B %d, %Y at %H:%M')} "
+                            f"· {article_count} source articles*\n\n"
+                            + cleaned_brief
+                        ),
+                        file_name=f"{final_name.replace(' ', '_').lower()}_intel_brief.md",
+                        mime="text/markdown",
+                        key="intel_download",
+                    )
+                else:
+                    st.info(f"No specific details or pricing data found for **{final_name}**.")
 
-        # Source expanders
-        if articles:
-            with st.expander(f"📰 Source articles used ({article_count} total)", expanded=False):
-                render_news_items(articles)
-        if website_pricing_text:
-            with st.expander(f"🌐 Raw pricing text from {scraped_page_url}", expanded=False):
-                st.markdown(website_pricing_text)
-
-    st.markdown("---")
-
-    # ------------------------------------------------------------------------
-    # SECTION 2: SEQUENTIAL MARKET NEWS STREAM
-    # ------------------------------------------------------------------------
-    st.markdown("### 2️⃣ Sequential Market News Stream")
-    st.caption("Auto-loaded city, state, and national news feeds displayed in order.")
-
-    # 2A. CITY LEVEL NEWS
-    st.markdown(f"#### 📍 City Level News — {site_city}")
-    city_queries = [
-        f'"{site_city}" car wash',
-        f'"{site_city}" car wash subscription OR membership OR expansion',
-    ]
-    with st.spinner(f"Fetching news for {site_city}…"):
-        city_news = aggregate(city_queries, max_items_per_query=8)
-    city_news = filter_by_window(city_news, time_window)
-    city_news = filter_by_search(city_news, search_term)
-
-    if city_news:
-        render_news_items(city_news[:6], empty_msg=f"No recent news found for {site_city}.")
-    else:
-        st.info(f"No recent local car wash news found specifically for **{site_city}**.")
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # 2B. STATE LEVEL NEWS
-    st.markdown(f"#### 📌 State Level News — {site_state}")
-    state_queries = [
-        f'"{site_state}" car wash',
-        f'"{site_state}" car wash acquisition OR franchise OR expansion',
-    ]
-    with st.spinner(f"Fetching news for {site_state}…"):
-        state_news = aggregate(state_queries, max_items_per_query=8)
-    state_news = filter_by_window(state_news, time_window)
-    state_news = filter_by_search(state_news, search_term)
-
-    if state_news:
-        render_news_items(state_news[:6], empty_msg=f"No recent news found for {site_state}.")
-    else:
-        st.info(f"No recent state-wide car wash news found for **{site_state}**.")
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # 2C. NATIONAL INDUSTRY NEWS
-    st.markdown(f"#### 🇺🇸 National Industry News")
-    natl_queries = [
-        "car wash industry United States 2025 OR 2026",
-        "car wash acquisition merger bankruptcy",
-    ]
-    with st.spinner("Fetching national car wash news…"):
-        natl_news = aggregate(natl_queries, max_items_per_query=8)
-    natl_news = filter_by_window(natl_news, time_window)
-    natl_news = filter_by_search(natl_news, search_term)
-
-    if natl_news:
-        render_news_items(natl_news[:6], empty_msg="No recent national news found.")
-    else:
-        st.info("No recent national car wash industry news found.")
+            # Source expanders
+            if articles:
+                with st.expander(f"📰 Source articles used ({article_count} total)", expanded=False):
+                    render_news_items(articles)
+            if website_pricing_text:
+                with st.expander(f"🌐 Raw pricing text from {scraped_page_url}", expanded=False):
+                    st.markdown(website_pricing_text)
 
 
 # ============================================================================

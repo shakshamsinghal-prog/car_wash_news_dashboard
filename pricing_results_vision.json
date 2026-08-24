@@ -1,0 +1,316 @@
+[
+  {
+    "car_wash_name": "WhiteWater Express Car Wash (Cedar Park)",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "WhiteWater",
+        "price": "$22.99",
+        "details": "Wheel Clean, Super Shine, & Tri Foam"
+      },
+      {
+        "name": "WhiteWater Plus",
+        "price": "$28.99",
+        "details": "WhiteWater Plus Tire Shine, Rain Repellent, & Flash Dry"
+      },
+      {
+        "name": "Ultimate Tires",
+        "price": "$34.99",
+        "details": "Ultimate Tires Plus Carnauba Wax Gloss"
+      },
+      {
+        "name": "Deluxe Wax",
+        "price": "$39.99",
+        "details": "Deluxe Wax Plus Graphene and Ceramic Smooth & Shine"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "Unlimited Speed Club",
+        "price": "$22.99/mo",
+        "details": "Wash as often as you would like - we are open everyday"
+      }
+    ],
+    "asp_single_wash": 28.475,
+    "asp_membership": 22.99,
+    "notes": "",
+    "scraped_url": "https://www.whitewatercw.com/unlimited-speed-club"
+  },
+  {
+    "car_wash_name": "GO Car Wash (620)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://gocarwash.com/opt-out-preferences#cmplz-cookies-overview"
+  },
+  {
+    "car_wash_name": "Surf Thru Express Car Wash",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "Basic Wash",
+        "price": "$10.00",
+        "details": "Includes exterior wash and dry"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "Unlimited Basic",
+        "price": "$25.00/mo",
+        "details": "Unlimited basic washes"
+      }
+    ],
+    "asp_single_wash": 10.0,
+    "asp_membership": 25.0,
+    "notes": "Introductory special: Buy one wash, get 30 days free (monthly membership plan)",
+    "scraped_url": "https://surfthruexpress.com/locations/"
+  },
+  {
+    "car_wash_name": "Leander Laundry & Car Wash",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "Coin-operated car wash",
+        "price": "$ (quarters only)",
+        "details": "Coin-operated car wash (quarters only) or swipe your credit/debit card"
+      }
+    ],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No clear single wash price found, only coin-operated option. Membership pricing not found.",
+    "scraped_url": "https://www.leanderlaundrytx.com/"
+  },
+  {
+    "car_wash_name": "GO Car Wash (Lakeline)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://gocarwash.com/opt-out-preferences#cmplz-cookies-overview"
+  },
+  {
+    "car_wash_name": "WhiteWater Express Car Wash (Round Rock)",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "WhiteWater",
+        "price": "$22.99",
+        "details": "Wheel Clean, Super Shine, & Tri Foam"
+      },
+      {
+        "name": "WhiteWater Plus",
+        "price": "$28.99",
+        "details": "WhiteWater Plus Tire Shine, Rain Repellent, & Flash Dry"
+      },
+      {
+        "name": "Ultimate Tires",
+        "price": "$34.99",
+        "details": "Ultimate Tires Plus Carnauba Wax Gloss"
+      },
+      {
+        "name": "Deluxe Wax",
+        "price": "$39.99",
+        "details": "Deluxe Wax Plus Graphene and Ceramic Smooth & Shine"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "Unlimited Speed Club",
+        "price": "$22.99/mo",
+        "details": "Wash as often as you would like - we are open everyday"
+      }
+    ],
+    "asp_single_wash": 28.475,
+    "asp_membership": 22.99,
+    "notes": "",
+    "scraped_url": "https://www.whitewatercw.com/unlimited-speed-club"
+  },
+  {
+    "car_wash_name": "GO Car Wash (Round Rock)",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "Basic Wash",
+        "price": "$10.00",
+        "details": "Includes exterior wash and dry"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "Unlimited Basic",
+        "price": "$25.00/mo",
+        "details": "Unlimited basic washes"
+      }
+    ],
+    "asp_single_wash": 10.0,
+    "asp_membership": 25.0,
+    "notes": "",
+    "scraped_url": "https://gocarwash.com/opt-out-preferences#cmplz-cookies-overview"
+  },
+  {
+    "car_wash_name": "Palms Car Wash (Research Blvd)",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "Basic Wash",
+        "price": "$10.00",
+        "details": "Includes exterior wash and dry"
+      }
+    ],
+    "unlimited_memberships": [],
+    "asp_single_wash": 10.0,
+    "asp_membership": null,
+    "notes": "No information found on unlimited memberships or membership pricing",
+    "scraped_url": "https://portalv3.wash.me/buy/palms"
+  },
+  {
+    "car_wash_name": "The Wash Tub (Round Rock)",
+    "url": "http://washtub.com/",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "Could not access website text or photo banners"
+  },
+  {
+    "car_wash_name": "Mister Car Wash (Round Rock)",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "Basic Wash",
+        "price": "$10.00",
+        "details": "Includes exterior wash and dry"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "Unlimited Basic",
+        "price": "$25.00/mo",
+        "details": "Unlimited basic washes"
+      }
+    ],
+    "asp_single_wash": 10.0,
+    "asp_membership": 25.0,
+    "notes": "",
+    "scraped_url": "https://mistercarwash.com/store/round-rock/?utm_source=google&utm_medium=organic&utm_campaign=gbp"
+  },
+  {
+    "car_wash_name": "Xpress Carwash",
+    "url": "",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No website URL provided"
+  },
+  {
+    "car_wash_name": "Mister Car Wash (Gattis)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://mistercarwash.com/store/gattis/?utm_source=google&utm_medium=organic&utm_campaign=gbp"
+  },
+  {
+    "car_wash_name": "Club Car Wash (Georgetown)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://clubcarwash.com/csp?id=ccw_user_profile"
+  },
+  {
+    "car_wash_name": "Island Shine Car Wash LLC",
+    "pricing_found": true,
+    "single_washes": [
+      {
+        "name": "The Basic Shine",
+        "price": "$29.00",
+        "details": "A solid clean with spot-free rinse and Hurricane dry"
+      },
+      {
+        "name": "The Good Shine",
+        "price": "$39.00",
+        "details": "Premium protection with ceramic wax and clear coat"
+      },
+      {
+        "name": "The Best Shine",
+        "price": "$49.00",
+        "details": "The full treatment \u2014 ceramic, graphene, and everything in between"
+      }
+    ],
+    "unlimited_memberships": [
+      {
+        "name": "THE BEST SHINE",
+        "price": "$49.00/mo",
+        "details": "Monthly memberships powered by the RYKO automatic wash system and Stinger Chemicals. Cancel anytime."
+      },
+      {
+        "name": "THE GOOD SHINE",
+        "price": "$39.00/mo",
+        "details": "Monthly memberships powered by the RYKO automatic wash system and Stinger Chemicals. Cancel anytime."
+      },
+      {
+        "name": "THE BASIC SHINE",
+        "price": "$29.00/mo",
+        "details": "Monthly memberships powered by the RYKO automatic wash system and Stinger Chemicals. Cancel anytime."
+      }
+    ],
+    "asp_single_wash": 39.33,
+    "asp_membership": 39.0,
+    "notes": "",
+    "scraped_url": "https://islandshinecarwash.com/wash-packages"
+  },
+  {
+    "car_wash_name": "GO Car Wash (Pflugerville)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://gocarwash.com/opt-out-preferences#cmplz-cookies-overview"
+  },
+  {
+    "car_wash_name": "Grand Washes",
+    "url": "",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No website URL provided"
+  },
+  {
+    "car_wash_name": "Mister Car Wash (Pflugerville)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners",
+    "scraped_url": "https://mistercarwash.com/store/pflugerville/?utm_source=google&utm_medium=organic&utm_campaign=gbp"
+  },
+  {
+    "car_wash_name": "Palms Car Wash (Parmer Ln)",
+    "pricing_found": false,
+    "single_washes": [],
+    "unlimited_memberships": [],
+    "asp_single_wash": null,
+    "asp_membership": null,
+    "notes": "No pricing found in text or photo banners. The banner text only mentions a statistic about car washes in the USA.",
+    "scraped_url": "https://portalv3.wash.me/buy/palms"
+  }
+]
